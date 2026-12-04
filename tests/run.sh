@@ -164,6 +164,8 @@ expect "with a ** glob, the App changing the root's and nested files it matches 
     pull "$a" "$mine")"
 expect "with globs, a name that adds a final newline to a matching one waits for Codex" "$a" pending \
   "$(FILES=$(files $'a/CHANGELOG.md\n') pull "$a" "$mine")"
+expect "with globs, ** and **/ match a name with a newline in their part" "$a" success \
+  "$(FILES=$(files $'docs/a\nb.md' $'a\nb/CHANGELOG.md') pull "$a" "$mine")"
 expect "with a * glob, a file deeper than its one segment waits for Codex" "$a" pending \
   "$(FILES=$(files packages/web/sub/package.json) pull "$a" "$mine")"
 expect "with globs, a name that only ends like a trusted one waits for Codex" "$a" pending \
