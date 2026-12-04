@@ -80,9 +80,10 @@ pull() {
   cat "$fixture/statuses" 2> /dev/null || true
 }
 expect() { # name, the commit, the wanted state, the status line
-  [ "$(cut -d' ' -f1 <<< "$4")" = "$2" ] \
-    && [ "$(cut -d' ' -f2- <<< "$4" | jq -r 'select(.context == "codex") | .state' 2> /dev/null)" = "$3" ] \
-    || fail_test "$1: got '$4'"
+  if [ "$(cut -d' ' -f1 <<< "$4")" != "$2" ] \
+    || [ "$(cut -d' ' -f2- <<< "$4" | jq -r 'select(.context == "codex") | .state' 2> /dev/null)" != "$3" ]; then
+    fail_test "$1: got '$4'"
+  fi
   echo "PASS: $1"
 }
 
