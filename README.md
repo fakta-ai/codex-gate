@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: fakta-ai/codex-gate@v1.0.0
+      - uses: fakta-ai/codex-gate@v1.1.0
 ```
 
 Then require the status check `codex` (from GitHub Actions) on the default branch. `pull_request_target` and
@@ -60,7 +60,7 @@ The runner needs `bash`, `jq` and `gh`, as GitHub's hosted runners have.
 | `pull-request` | the event's pull request | its number |
 | `token` | `github.token` | needs `pull-requests: read`, `issues: read` and `statuses: write` |
 | `trusted-apps` | none | GitHub App bot accounts, one `<login> <id>` per line, whose pull requests pass without Codex when every commit is theirs and signed by GitHub |
-| `trusted-paths` | none | when set, a trusted App's pull request passes only when every file it changes (a rename's old path too) is one of these paths, one per line |
+| `trusted-paths` | none | when set, a trusted App's pull request passes only when every file it changes (a rename's old path too) matches one of these paths, one per line; `*` matches within one path segment, `**` across segments ([Trusted paths](#trusted-paths)) |
 | `merge-queue-app` | none | a merge queue App's bot account, `<login> <id>`, whose draft pull requests pass without Codex |
 | `merge-queue-prefix` | none | the branch prefix of the queue's drafts; set with `merge-queue-app` |
 | `dry-run` | `false` | `true` decides and prints the status without setting it |
@@ -73,7 +73,7 @@ Codex reviews pull requests people open, not those an App opens, so an update bo
 List the bot's account with its id (`gh api users/<login>` shows it), for example:
 
 ```yaml
-      - uses: fakta-ai/codex-gate@v1.0.0
+      - uses: fakta-ai/codex-gate@v1.1.0
         with:
           trusted-apps: |
             dependabot[bot] 49699333
@@ -86,6 +86,22 @@ A commit counts as the App's only when GitHub links its author to that account, 
 other author or committer, so someone using the App's address can't make one. One commit by anyone else, a merge of
 the default branch included, makes the pull request wait for Codex. The commits judged are the head's: a pull request
 with more than 250 commits, GitHub's listing limit, waits for Codex.
+
+### Trusted paths
+
+Each line of `trusted-paths` is a path relative to the repository's root, matched against the whole of each changed
+file's path:
+
+| pattern | matches | doesn't match |
+| --- | --- | --- |
+| `flake.lock` | `flake.lock` | `sub/flake.lock` |
+| `packages/*/package.json` | `packages/web/package.json` | `packages/web/sub/package.json` |
+| `**/CHANGELOG.md` | `CHANGELOG.md`, `a/b/CHANGELOG.md` | `a/OLD-CHANGELOG.md` |
+| `docs/**` | `docs/a.md`, `docs/x/y.md` | `docs.md` |
+
+`*` matches any characters but `/`, `**` any characters, and `**/` any number of leading folders, none included.
+Every other character, `.` and `?` among them, matches only itself. The list applies to every trusted App, so to hold
+two Apps to different files, run the action twice, choosing the step by the pull request's author.
 
 ### Merge queues
 

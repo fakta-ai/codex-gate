@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
+### Added
+
+- `trusted-paths` entries may be globs: `*` matches within one path segment, `**` across segments, and `**/` any
+  number of leading folders, none included. A path without `*` still matches only itself.
+
 ## [1.0.0] - 2026-12-04
 
 ### Added
@@ -16,5 +23,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `merge-queue-app` and `merge-queue-prefix`: a merge queue's draft pull request passes without a review.
 - `dry-run`: decide and print without setting a status.
 
-[Unreleased]: https://github.com/fakta-ai/codex-gate/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/fakta-ai/codex-gate/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/fakta-ai/codex-gate/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/fakta-ai/codex-gate/releases/tag/v1.0.0

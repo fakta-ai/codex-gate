@@ -3,7 +3,7 @@
 # commit that answer names, and sets on that commit:
 # - success when the pull request is a merge queue's draft (QUEUE_APP and QUEUE_PREFIX, below);
 # - success when every commit of the pull request was made by one of the TRUSTED_APPS and signed by GitHub, and, when
-#   TRUSTED_PATHS is set, every file it changes is one of those paths;
+#   TRUSTED_PATHS is set, every file it changes matches one of those paths;
 # - success when Codex's latest summary comment says it finished reviewing exactly that commit;
 # - error when Codex's latest summary comment carries no review state this program can read;
 # - pending otherwise.
@@ -19,6 +19,10 @@
 # the request names no other author or committer, so a commit someone else made with the App's address is unsigned or
 # signed by someone else. The commits judged are the head's own: GitHub's list counts only when it holds the head, as
 # many commits as the pull request says it has (GitHub lists at most 250), and nothing the head doesn't reach.
+#
+# TRUSTED_PATHS holds one path per line, relative to the repository's root. `*` matches any characters within one path
+# segment, `**` any characters across segments, and `**/` any number of leading folders, none included
+# (`**/CHANGELOG.md` matches `CHANGELOG.md` and `a/b/CHANGELOG.md`); every other character matches itself.
 #
 # Everything a pull request carries (messages, names, branches, titles, comments) is only ever jq input here: never
 # code, a shell word, a step output or a log line. Any failed read stops the program before a status is set.
@@ -37,7 +41,12 @@ accounts() {
       else error("\($name): each line must be \"<login> <id>\"") end] | from_entries'
 }
 apps=$(accounts TRUSTED_APPS <<< "${TRUSTED_APPS:-}")
-paths=$(jq -Rn '[inputs | gsub("^\\s+|\\s+$"; "") | select(. != "")]' <<< "${TRUSTED_PATHS:-}")
+# each trusted path as an anchored regular expression: regex characters escaped, then `**/`, `**` and `*` translated
+# (\u0001 and \u0002 hold the first two while `*` is; a path never contains them)
+paths=$(jq -Rn '[inputs | gsub("^\\s+|\\s+$"; "") | select(. != "")
+  | gsub("(?<c>[.+?^$()\\[\\]{}|\\\\])"; "\\\(.c)")
+  | gsub("\\*\\*/"; "\u0001") | gsub("\\*\\*"; "\u0002") | gsub("\\*"; "[^/]*")
+  | gsub("\u0001"; "(?:.*/)?") | gsub("\u0002"; ".*") | "^" + . + "$"]' <<< "${TRUSTED_PATHS:-}")
 queue_app=$(accounts QUEUE_APP <<< "${QUEUE_APP:-}")
 [ "$(jq length <<< "$queue_app")" -le 1 ] || { echo 'QUEUE_APP names more than one account' >&2; exit 2; }
 [ "$queue_app" = '{}' ] && no_app=true || no_app=false
@@ -89,7 +98,8 @@ if [ "$apps" != '{}' ]; then
     files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[]' | jq -sc .)
     within=$(jq -r --argjson pr "$pr" --argjson paths "$paths" '
       length > 0 and length == $pr.changed_files
-      and all(.[]; [.filename, (.previous_filename // empty)] | all(. as $f | $paths | index($f)))' <<< "$files")
+      and all(.[]; [.filename, (.previous_filename // empty)] | all(. as $f | $paths | any(. as $p | $f | test($p))))
+    ' <<< "$files")
     [ "$within" = true ] || app=
   fi
 fi
