@@ -80,9 +80,10 @@ pull() {
   cat "$fixture/statuses" 2> /dev/null || true
 }
 expect() { # name, the commit, the wanted state, the status line
-  [ "$(cut -d' ' -f1 <<< "$4")" = "$2" ] \
-    && [ "$(cut -d' ' -f2- <<< "$4" | jq -r 'select(.context == "codex") | .state' 2> /dev/null)" = "$3" ] \
-    || fail_test "$1: got '$4'"
+  if [ "$(cut -d' ' -f1 <<< "$4")" != "$2" ] \
+    || [ "$(cut -d' ' -f2- <<< "$4" | jq -r 'select(.context == "codex") | .state' 2> /dev/null)" != "$3" ]; then
+    fail_test "$1: got '$4'"
+  fi
   echo "PASS: $1"
 }
 
@@ -150,6 +151,30 @@ expect "with trusted paths, files listed fewer than the pull request counts wait
   "$(FILES=$(files flake.lock) PULL='.changed_files = 2' pull "$a" "$mine")"
 expect "with trusted paths, a person changing only those paths waits for Codex" "$a" pending \
   "$(FILES=$(files flake.lock) pull "$a" "$(list "$(commit "$a" "$base" "$person")")")"
+expect "with trusted paths, a path that only contains a trusted one waits for Codex" "$a" pending \
+  "$(FILES=$(files sub/flake.lock) pull "$a" "$mine")"
+expect "with trusted paths, a name that adds a final newline to a trusted one waits for Codex" "$a" pending \
+  "$(FILES=$(files $'flake.lock\n') pull "$a" "$mine")"
+expect "with trusted paths, a name with a trusted one after a newline waits for Codex" "$a" pending \
+  "$(FILES=$(files $'x\nflake.lock') pull "$a" "$mine")"
+# globs: `*` within one segment, `**` across segments, `**/` none or more leading folders
+export TRUSTED_PATHS=$'**/CHANGELOG.md\npackages/*/package.json\ndocs/**\n.release-please-manifest.json'
+expect "with a ** glob, the App changing the root's and nested files it matches passes" "$a" success \
+  "$(FILES=$(files CHANGELOG.md a/b/CHANGELOG.md packages/web/package.json docs/x/y.md .release-please-manifest.json) \
+    pull "$a" "$mine")"
+expect "with globs, a name that adds a final newline to a matching one waits for Codex" "$a" pending \
+  "$(FILES=$(files $'a/CHANGELOG.md\n') pull "$a" "$mine")"
+expect "with globs, ** and **/ match a name with a newline in their part" "$a" success \
+  "$(FILES=$(files $'docs/a\nb.md' $'a\nb/CHANGELOG.md') pull "$a" "$mine")"
+expect "with a * glob, a file deeper than its one segment waits for Codex" "$a" pending \
+  "$(FILES=$(files packages/web/sub/package.json) pull "$a" "$mine")"
+expect "with globs, a name that only ends like a trusted one waits for Codex" "$a" pending \
+  "$(FILES=$(files a/OLD-CHANGELOG.md) pull "$a" "$mine")"
+expect "with globs, a dot is a dot, not any character" "$a" pending \
+  "$(FILES=$(files xrelease-please-manifest.json) pull "$a" "$mine")"
+expect "with globs, a folder named like a ** prefix but not under it waits for Codex" "$a" pending \
+  "$(FILES=$(files docs.md) pull "$a" "$mine")"
+export TRUSTED_PATHS=$'flake.lock\n  go.sum  \n'
 got=$(FILES=$(files flake.lock) REFUSE='repos/octo/widgets/pulls/7/files?per_page=100' pull "$a" "$mine")
 [ -z "$got" ] || fail_test "a refused read of the files: got '$got'"
 echo "PASS: a refused read of the files sets no status"
