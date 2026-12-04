@@ -153,11 +153,17 @@ expect "with trusted paths, a person changing only those paths waits for Codex" 
   "$(FILES=$(files flake.lock) pull "$a" "$(list "$(commit "$a" "$base" "$person")")")"
 expect "with trusted paths, a path that only contains a trusted one waits for Codex" "$a" pending \
   "$(FILES=$(files sub/flake.lock) pull "$a" "$mine")"
+expect "with trusted paths, a name that adds a final newline to a trusted one waits for Codex" "$a" pending \
+  "$(FILES=$(files $'flake.lock\n') pull "$a" "$mine")"
+expect "with trusted paths, a name with a trusted one after a newline waits for Codex" "$a" pending \
+  "$(FILES=$(files $'x\nflake.lock') pull "$a" "$mine")"
 # globs: `*` within one segment, `**` across segments, `**/` none or more leading folders
 export TRUSTED_PATHS=$'**/CHANGELOG.md\npackages/*/package.json\ndocs/**\n.release-please-manifest.json'
 expect "with a ** glob, the App changing the root's and nested files it matches passes" "$a" success \
   "$(FILES=$(files CHANGELOG.md a/b/CHANGELOG.md packages/web/package.json docs/x/y.md .release-please-manifest.json) \
     pull "$a" "$mine")"
+expect "with globs, a name that adds a final newline to a matching one waits for Codex" "$a" pending \
+  "$(FILES=$(files $'a/CHANGELOG.md\n') pull "$a" "$mine")"
 expect "with a * glob, a file deeper than its one segment waits for Codex" "$a" pending \
   "$(FILES=$(files packages/web/sub/package.json) pull "$a" "$mine")"
 expect "with globs, a name that only ends like a trusted one waits for Codex" "$a" pending \

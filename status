@@ -41,12 +41,13 @@ accounts() {
       else error("\($name): each line must be \"<login> <id>\"") end] | from_entries'
 }
 apps=$(accounts TRUSTED_APPS <<< "${TRUSTED_APPS:-}")
-# each trusted path as an anchored regular expression: regex characters escaped, then `**/`, `**` and `*` translated
-# (\u0001 and \u0002 hold the first two while `*` is; a path never contains them)
+# each trusted path as a regular expression anchored to the whole name (\A and \z: `^` and `$` would also match at a
+# newline inside it): regex characters escaped, then `**/`, `**` and `*` translated (\u0001 and \u0002 hold the first
+# two while `*` is; a path never contains them)
 paths=$(jq -Rn '[inputs | gsub("^\\s+|\\s+$"; "") | select(. != "")
   | gsub("(?<c>[.+?^$()\\[\\]{}|\\\\])"; "\\\(.c)")
   | gsub("\\*\\*/"; "\u0001") | gsub("\\*\\*"; "\u0002") | gsub("\\*"; "[^/]*")
-  | gsub("\u0001"; "(?:.*/)?") | gsub("\u0002"; ".*") | "^" + . + "$"]' <<< "${TRUSTED_PATHS:-}")
+  | gsub("\u0001"; "(?:.*/)?") | gsub("\u0002"; ".*") | "\\A" + . + "\\z"]' <<< "${TRUSTED_PATHS:-}")
 queue_app=$(accounts QUEUE_APP <<< "${QUEUE_APP:-}")
 [ "$(jq length <<< "$queue_app")" -le 1 ] || { echo 'QUEUE_APP names more than one account' >&2; exit 2; }
 [ "$queue_app" = '{}' ] && no_app=true || no_app=false
