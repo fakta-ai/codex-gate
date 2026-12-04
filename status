@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Sets the commit status `codex` on a pull request's head commit. It reads the pull request once, judges the head
+# commit that answer names, and sets on that commit:
+# - success when the pull request is a merge queue's draft (QUEUE_APP and QUEUE_PREFIX, below);
+# - success when every commit of the pull request was made by one of the TRUSTED_APPS and signed by GitHub, and, when
+#   TRUSTED_PATHS is set, every file it changes is one of those paths;
+# - success when Codex's latest summary comment says it finished reviewing exactly that commit;
+# - error when Codex's latest summary comment carries no review state this program can read;
+# - pending otherwise.
+#
+#   REPO=owner/name PR=<number> GH_TOKEN=… [DRY_RUN=true] [TRUSTED_APPS=…] [TRUSTED_PATHS=…] \
+#     [QUEUE_APP=…] [QUEUE_PREFIX=…] status
+#   → the status it set (with DRY_RUN=true: would set, and sets nothing), as one line of JSON on stdout:
+#     {"sha", "state", "context", "description"}
+#
+# TRUSTED_APPS and QUEUE_APP name GitHub App bot accounts as "<login> <id>", one per line. An account counts only when
+# both its id and its login match. A trusted App's commit is one whose author GitHub links to that account and which
+# GitHub signed itself (committer web-flow, signature verified): GitHub signs a commit made through its API only when
+# the request names no other author or committer, so a commit someone else made with the App's address is unsigned or
+# signed by someone else. The commits judged are the head's own: GitHub's list counts only when it holds the head, as
+# many commits as the pull request says it has (GitHub lists at most 250), and nothing the head doesn't reach.
+#
+# Everything a pull request carries (messages, names, branches, titles, comments) is only ever jq input here: never
+# code, a shell word, a step output or a log line. Any failed read stops the program before a status is set.
+set -euo pipefail
+: "${REPO:?the repository, owner/name}" "${PR:?the number of the pull request}"
+[[ $REPO =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo 'REPO is not owner/name' >&2; exit 2; }
+[[ $PR =~ ^[1-9][0-9]*$ ]] || { echo 'PR is not a number' >&2; exit 2; }
+
+codex='chatgpt-codex-connector[bot]'
+web_flow=19864447
+
+# "<login> <id>" lines → {"<id>": "<login>"}
+accounts() {
+  jq -Rn --arg name "$1" '[inputs | select(test("\\S")) | [splits("\\s+") | select(. != "")]
+    | if length == 2 and (.[1] | test("^[1-9][0-9]*$")) then {key: .[1], value: .[0]}
+      else error("\($name): each line must be \"<login> <id>\"") end] | from_entries'
+}
+apps=$(accounts TRUSTED_APPS <<< "${TRUSTED_APPS:-}")
+paths=$(jq -Rn '[inputs | gsub("^\\s+|\\s+$"; "") | select(. != "")]' <<< "${TRUSTED_PATHS:-}")
+queue_app=$(accounts QUEUE_APP <<< "${QUEUE_APP:-}")
+[ "$(jq length <<< "$queue_app")" -le 1 ] || { echo 'QUEUE_APP names more than one account' >&2; exit 2; }
+[ "$queue_app" = '{}' ] && no_app=true || no_app=false
+[ -z "${QUEUE_PREFIX:-}" ] && no_prefix=true || no_prefix=false
+[ "$no_app" = "$no_prefix" ] || { echo 'QUEUE_APP and QUEUE_PREFIX go together' >&2; exit 2; }
+
+# sets the status (state, description) on the head commit (with DRY_RUN=true, sets nothing), prints it, and ends
+send() {
+  local body
+  body=$(jq -cn --arg state "$1" --arg description "$2" '{state: $state, context: "codex", description: $description}')
+  [ "${DRY_RUN:-false}" = true ] || gh api -X POST "repos/$REPO/statuses/$head" --input - --silent <<< "$body"
+  jq -c --arg sha "$head" '{sha: $sha} + .' <<< "$body"
+  exit 0
+}
+
+pr=$(gh api "repos/$REPO/pulls/$PR")
+head=$(jq -r .head.sha <<< "$pr")
+[[ $head =~ ^[0-9a-f]{40}$ ]] || { echo 'the pull request names no head commit' >&2; exit 1; }
+count=$(jq -r .commits <<< "$pr")
+[[ $count =~ ^[0-9]+$ ]] || { echo 'the pull request gives no count of its commits' >&2; exit 1; }
+
+# A merge queue's draft: opened by the queue App, as a draft, from a branch of this repository under the queue's
+# prefix. It holds pull requests that each passed this gate before they were queued, and the queue merges those, never
+# the draft. Once marked ready for review it is judged as any other pull request.
+queue=$(jq -r --arg repo "$REPO" --argjson app "$queue_app" --arg prefix "${QUEUE_PREFIX:-}" '
+  $prefix != "" and .draft == true and .user.type == "Bot" and $app[.user.id | tostring] == .user.login
+  and .head.repo.full_name == $repo and (.head.ref | type == "string" and startswith($prefix))' <<< "$pr")
+if [ "$queue" = true ]; then
+  send success "A merge queue's draft: its pull requests passed this gate"
+fi
+
+app=
+if [ "$apps" != '{}' ]; then
+  commits=$(gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[]' | jq -sc .)
+  app=$(jq -r --arg head "$head" --argjson count "$count" --argjson apps "$apps" --argjson web_flow "$web_flow" '
+    (map({key: .sha, value: [.parents[]?.sha]}) | from_entries) as $graph
+    # how many listed commits the head reaches through the list
+    | ({seen: {}, todo: [$head]}
+       | until(.todo == []; .todo[0] as $s | .todo |= .[1:]
+           | if .seen[$s] or $graph[$s] == null then . else .seen[$s] = true | .todo += $graph[$s] end)
+       | .seen | length) as $reached
+    | def app: (.author.id | tostring) as $id | $apps[$id] != null and .author.login == $apps[$id];
+      def signed_by_github: .committer.id == $web_flow and .committer.login == "web-flow"
+        and .commit.verification.verified == true and .commit.verification.reason == "valid";
+    if length > 0 and length == $count and ($graph | length) == length
+      and $reached == length and all(.[]; app and signed_by_github)
+    then $apps[.[0].author.id | tostring] else "" end' <<< "$commits")
+  if [ -n "$app" ] && [ "$paths" != '[]' ]; then
+    files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[]' | jq -sc .)
+    within=$(jq -r --argjson pr "$pr" --argjson paths "$paths" '
+      length > 0 and length == $pr.changed_files
+      and all(.[]; [.filename, (.previous_filename // empty)] | all(. as $f | $paths | index($f)))' <<< "$files")
+    [ "$within" = true ] || app=
+  fi
+fi
+
+# Codex's summary comment (`<!-- codex-pull-request-review-summary -->`) carries its state as
+# `<!-- codex-review-state:v1 {"code_review": {"commit_sha", "status", …}, …} -->`, edited as it works; its other
+# comments (the receipt, review comments) say nothing read here. The latest summary decides: {sha, status}, {} when
+# there is none, or {problem} when its state can't be read. Only the comment's id and a version shaped vN reach the text.
+state=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[]' | jq -sc --arg codex "$codex" '
+  [.[] | select(.user.login == $codex and .user.type == "Bot")
+   | select(.body // "" | test("<!-- codex-pull-request-review-summary -->|codex-review-state:"))] | last
+  | if . == null then {} else
+      "Codex summary \(.id | tonumber)" as $comment
+      | ([.body | capture("<!-- codex-review-state:(?<v>\\S+) (?<s>\\{.*\\}) -->")] | first) as $marker
+      | if $marker == null then {problem: "\($comment) has no codex-review-state marker"}
+        elif $marker.v != "v1" then {problem: "\($comment) has review state \($marker.v
+          | if test("^v[0-9]+$") then . else "of an unknown version" end); only v1 is read"}
+        else ($marker.s | try fromjson catch null) as $s
+        | if ($s | type) == "object" and ($s.code_review | type) == "object"
+            and ($s.code_review.commit_sha | type | . == "string" or . == "null")
+            and ($s.code_review.status | type) == "string"
+          then {sha: $s.code_review.commit_sha, status: $s.code_review.status}
+          else {problem: "\($comment) has a codex-review-state:v1 marker that does not parse"} end
+        end
+    end')
+problem=$(jq -r '.problem // empty' <<< "$state")
+reviewed=$(jq -r '.sha // empty' <<< "$state")
+done=$(jq -r '.status // empty' <<< "$state")
+
+if [ -n "$app" ]; then
+  send success "Every commit is $app's, signed by GitHub"
+elif [ -n "$problem" ]; then
+  send error "$problem: the comment format changed; update codex-gate"
+elif [ "$reviewed" = "$head" ] && [ "$done" = completed ]; then
+  send success "Codex reviewed ${head:0:8}"
+fi
+send pending "Waiting for Codex's review of ${head:0:8}"

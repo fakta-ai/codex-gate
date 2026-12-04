@@ -1,0 +1,59 @@
+name: codex-gate
+description: Sets the commit status `codex` on a pull request's head commit once Codex has reviewed that commit
+author: George Lubaretsi
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  repository:
+    description: The pull request's repository, owner/name
+    required: false
+    default: ${{ github.repository }}
+  pull-request:
+    description: The pull request's number
+    required: false
+    default: ${{ github.event.pull_request.number || github.event.issue.number }}
+  token:
+    description: A token that may read the repository's pull requests and issues and set commit statuses
+    required: false
+    default: ${{ github.token }}
+  trusted-apps:
+    description: >-
+      GitHub App bot accounts whose pull requests pass without a review when every commit is theirs and signed by
+      GitHub, one "<login> <id>" per line, for example "dependabot[bot] 49699333"
+    required: false
+    default: ""
+  trusted-paths:
+    description: >-
+      When set, a trusted App's pull request passes without a review only when every file it changes is one of these
+      paths, one per line
+    required: false
+    default: ""
+  merge-queue-app:
+    description: >-
+      The merge queue App's bot account, "<login> <id>": its draft pull requests from branches under merge-queue-prefix
+      pass without a review
+    required: false
+    default: ""
+  merge-queue-prefix:
+    description: The branch prefix of the merge queue's draft pull requests; set together with merge-queue-app
+    required: false
+    default: ""
+  dry-run:
+    description: true to decide and print the status without setting it
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ inputs.repository }}
+        PR: ${{ inputs.pull-request }}
+        TRUSTED_APPS: ${{ inputs.trusted-apps }}
+        TRUSTED_PATHS: ${{ inputs.trusted-paths }}
+        QUEUE_APP: ${{ inputs.merge-queue-app }}
+        QUEUE_PREFIX: ${{ inputs.merge-queue-prefix }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: '"$GITHUB_ACTION_PATH/status"'

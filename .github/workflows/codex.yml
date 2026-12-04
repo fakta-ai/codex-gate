@@ -1,0 +1,32 @@
+# This repository's own review gate: the action from the default branch, never from the pull request, so a pull
+# request can't change the gate that judges it.
+name: codex
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created, edited]
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  statuses: write
+concurrency:
+  group: codex-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  status:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # the default branch: pull_request_target and issue_comment both check it out by default
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./
+        with:
+          trusted-apps: dependabot[bot] 49699333
+          trusted-paths: flake.lock

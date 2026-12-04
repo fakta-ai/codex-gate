@@ -1,0 +1,9 @@
+# Codex comments as the GitHub API returned them (gh api repos/<repo>/issues/comments/<id>), bytes unedited. Each row:
+# the file, its repository and pull request, the comment id, its updated_at, the head commit the case uses, the state
+# the action sets for that head with that comment alone, and what the case is.
+openai-codex-65610-7398155662.json	openai/codex	65610	7398155662	2026-12-04T01:44:24Z	76fddadd48ecee7792460912a7ed1d1552103a33	success	summary, completed at the head, no findings
+openai-codex-65630-7402425998.json	openai/codex	65630	7402425998	2026-12-04T05:29:50Z	c8cec915c2a91b1b49a52ffa6ca62cedd8ed52f2	success	summary, completed at the head, no findings
+openai-codex-65597-7396132735.json	openai/codex	65597	7396132735	2026-12-03T23:57:00Z	e0eae7d612e05a55175d674c39e6d93f04bcddff	success	summary, completed at the head with findings (resolved review threads hold the merge)
+openai-codex-65601-7397245319.json	openai/codex	65601	7397245319	2026-12-04T00:53:13Z	ce060afc64b171413b9956a812cffb5dc937b41c	pending	summary, completed at an earlier commit than the head
+final_pjt-211-7402405894.json	juhyung1/final_pjt	211	7402405894	2026-12-04T05:29:07Z	7c0e518aab3253b0fef1e82d4c5159ff25cc2603	success	summary, completed at the head, no findings
+final_pjt-211-7402427226.json	juhyung1/final_pjt	211	7402427226	2026-12-04T05:29:05Z	7c0e518aab3253b0fef1e82d4c5159ff25cc2603	pending	the receipt (codex-review-receipt:v1), which the action does not read
